@@ -1,6 +1,6 @@
 ---
 name: market-research
-description: Research industry trends, competitive landscape, comparable transactions, and local market conditions for a business under evaluation. Use when business identity (industry, location) is known and market context is needed, or when the user requests competitive analysis.
+description: Research the specific company (public records, reviews, legal, licensing), trends, competitive landscape, comparable transactions, and local market conditions for a business under evaluation. Use when business identity (industry, location) is known and market context is needed, or when the user requests competitive analysis.
 ---
 
 # Market Research Skill
@@ -59,6 +59,18 @@ If the deal is a homecare business, also research:
 - Local competition from franchise homecare companies (Home Instead, Visiting Angels, etc.)
 - Demographic trends: aging population projections for the service area
 
+### Company-Specific Research
+Confirm each result is the right entity (address, owner, industry), not just a similar name.
+- **State records:** Secretary of State entity name, formation date, status, registered agent, related entities; compare to CIM's years in operation
+- **BBB:** rating, accreditation, file-open date, complaints and themes
+- **Reviews:** Google, Yelp, Facebook, industry sites (homecare: Caring.com, Care.com); ratings, counts, themes, recency
+- **Web presence:** website quality, social activity, business vs. personal email
+- **Legal:** lawsuits, liens, judgments on business and owner names; OSHA; state agency actions
+- **Licensing:** verify with the issuing agency (number, expiry, discipline)
+- **Hiring signals:** Glassdoor, Indeed, LinkedIn reviews and open postings
+- **Payers and contracts:** VA/Medicaid/insurance enrollment where relevant; government contract awards
+- **News:** awards, negative press, prior for-sale listings; actual physical location
+
 ## Output Format
 
 Write findings to Dimension 5 (Market & Competition) in the deal state. Structure as:
@@ -87,6 +99,11 @@ Key Market Opportunities:
 ```
 
 ## Rules
+- Start with sourced valuation multiples (BizBuySell, DealStats, broker comps, with dates and transaction counts)
+- Report what you searched and did not find
+- Check CIM claims (market position, rankings, history) against independent sources
+- Flag prominently if the business is in an excluded category (see CLAUDE.md)
+- Save the report, with source URLs, to `deals/<deal>/reports/`
 - Cite sources for specific data points (industry growth rates, benchmark numbers)
 - Distinguish between hard data (published statistics) and estimates/inferences
 - If comparable transaction data is limited, say so — don't fabricate comps

@@ -46,11 +46,4 @@ python3 scripts/init_deal.py "Business Name" "https://..."
 
 ### Step 4 — Hand off to the standard pipeline
 
-From here, follow the normal CLAUDE.md reactive orchestration loop. Raw documents stay in Google Drive — preprocessing reads directly from there and writes output to the local `deals/<deal>/preprocessed/` folder.
-
-1. Preprocess all PDFs (from Google Drive path, output to local deal folder)
-2. Establish ground truth (read documents yourself)
-3. Phase 1: Extract all data
-4. Phase 2: Analyze
-
-The skill's job is done after Step 3. The orchestration loop handles the rest.
+From here, follow "When a New Document Arrives" in CLAUDE.md. Raw documents stay in Google Drive — preprocessing reads directly from there and writes output to the local `deals/<deal>/preprocessed/` folder.

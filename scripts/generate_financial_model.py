@@ -117,7 +117,7 @@ def helper_font(ws, r, c):
 # Sheet 1: Financial Model
 # ─────────────────────────────────────────────────────────────────────────────
 
-def build_calculator(wb, deal_name="", moderate_sde_row=None, pnl_years=None):
+def build_calculator(wb, deal_name="", moderate_sde_row=None, pnl_years=None, asking_price=5500000):
     ws = wb.active
     ws.title = "Financial Model"
     ws.sheet_properties.tabColor = "1F4E79"
@@ -148,18 +148,15 @@ def build_calculator(wb, deal_name="", moderate_sde_row=None, pnl_years=None):
     if pnl_years and len(pnl_years) >= 2:
         n = len(pnl_years)
         periods = []
-        for i, (label, col) in enumerate(pnl_years):
+        # 20/30/50 on most recent 3 years, 0 for older. 2-year special case: 40/60.
+        if n == 2:
+            weights = [0.40, 0.60]
+        else:
+            weights = [0.00] * (n - 3) + [0.20, 0.30, 0.50]
+        for i, (label, col, _partial) in enumerate(pnl_years):
             col_letter = get_column_letter(col)
             sde_ref = f"={pnl}!{col_letter}{sde_row}"
-            if n == 2:
-                weight = 0.40 if i == 0 else 0.60
-            elif n == 3:
-                weight = [0.15, 0.35, 0.50][i]
-            elif n == 4:
-                weight = [0.00, 0.25, 0.35, 0.40][i]
-            else:
-                weight = round(1.0 / n, 2) if i < n - 1 else round(1.0 - round(1.0 / n, 2) * (n - 1), 2)
-            periods.append((label, sde_ref, weight))
+            periods.append((label, sde_ref, weights[i]))
     else:
         periods = [
             ("Year 1", f"={pnl}!B{sde_row}", 0.40),
@@ -222,7 +219,7 @@ def build_calculator(wb, deal_name="", moderate_sde_row=None, pnl_years=None):
 
     r += 1  # 20
     ws.cell(row=r, column=1, value="Purchase Price")
-    inp(ws, r, 2, 5500000, DOLLAR_FMT)
+    inp(ws, r, 2, asking_price, DOLLAR_FMT)
     refs['price_row'] = r
 
     r += 1  # 21
@@ -719,14 +716,23 @@ def find_moderate_sde_row(ws):
 
 
 def find_pnl_years(ws):
-    """Find the year columns from the P&L + SDE header row (row 4)."""
+    """Find the year columns from the P&L + SDE header row (row 4).
+
+    Returns list of (label, col, is_partial) tuples. Partial years are
+    detected by "YTD" in the header label.
+    """
     years = []
     for col in range(2, ws.max_column + 1):
         val = ws.cell(row=4, column=col).value
-        if val and str(val).strip().isdigit():
-            years.append((str(val).strip(), col))
-        elif val and isinstance(val, str) and val.strip().startswith("TTM"):
-            years.append((val.strip(), col))
+        if not val:
+            continue
+        s = str(val).strip()
+        if s.isdigit():
+            years.append((s, col, False))
+        elif "YTD" in s:
+            years.append((s, col, True))
+        elif s.startswith("TTM"):
+            years.append((s, col, False))
     return years
 
 
@@ -766,6 +772,7 @@ def copy_pnl_sheet(source_path, target_wb):
 def main():
     parser = argparse.ArgumentParser(description="Generate Financial Model workbook")
     parser.add_argument("--deal", required=True, help="Path to deal folder (e.g. deals/my-deal)")
+    parser.add_argument("--exclude-years", nargs="*", default=[], help="Years to exclude from SDE weighting (still shown on P&L tab)")
     args = parser.parse_args()
 
     deal_dir = Path(args.deal)
@@ -785,17 +792,46 @@ def main():
 
     output = deal_dir / f"{deal_name} - Financial Model.xlsx"
 
+    # Read asking price from deal_state.json if available
+    import json
+    asking_price = 5500000
+    ds_path = deal_dir / "deal_state.json"
+    if ds_path.exists():
+        with open(ds_path) as f:
+            ds = json.load(f)
+        ap = ds.get("dimensions", {}).get("8_deal_economics", {}).get("asking_price", {})
+        if isinstance(ap, dict) and ap.get("value"):
+            asking_price = ap["value"]
+        elif isinstance(ap, list):
+            for entry in ap:
+                if isinstance(entry, dict) and entry.get("value"):
+                    asking_price = entry["value"]
+                    break
+
     wb = Workbook()
     moderate_row, pnl_years = copy_pnl_sheet(pnl_path, wb)
     if moderate_row:
         print(f"Found Moderate SDE at row {moderate_row}")
     else:
         print("Warning: could not find Moderate SDE row — defaulting to row 59")
+
+    exclude = set(args.exclude_years)
+    partial = [(label, col) for label, col, is_partial in pnl_years if is_partial]
+    if partial:
+        auto_excluded = [label for label, _col in partial]
+        exclude.update(auto_excluded)
+        print(f"Auto-excluding partial years from SDE weighting: {auto_excluded}")
+    if exclude:
+        sde_years = [(label, col, is_partial) for label, col, is_partial in pnl_years if label not in exclude]
+        print(f"SDE weighting uses: {[l for l,c,p in sde_years]} (excluded: {sorted(exclude)})")
+    else:
+        sde_years = pnl_years
+
     if "Sheet" in wb.sheetnames:
         del wb["Sheet"]
     dc_ws = wb.create_sheet("Financial Model")
     wb.active = wb.sheetnames.index("Financial Model")
-    refs = build_calculator(wb, deal_name, moderate_row, pnl_years)
+    refs = build_calculator(wb, deal_name, moderate_row, sde_years, asking_price)
     build_sensitivity(wb, refs)
     wb.save(str(output))
     print(f"Saved: {output}")

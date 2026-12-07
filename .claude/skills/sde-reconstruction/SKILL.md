@@ -54,6 +54,15 @@ If asking price is known:
 - Calculate DSCR (Debt Service Coverage Ratio) = Conservative SDE / Annual Debt Service
 - Flag if DSCR < 1.25 (SBA minimum) — the deal does not pencil at this price with SBA financing
 
+## Add-Back Classification (non-negotiable)
+Always **verified**: owner salary/draw, owner payroll taxes, owner health insurance, owner retirement contributions, interest, depreciation, amortization.
+
+Use the actual line item names from the source document. Do not rename, collapse, or invent categories. Label every figure with its source.
+
+If the broker provides an SDE table, note which add-backs it includes, any non-standard adjustments (e.g. subtracting a replacement owner), and any standard add-backs it omits.
+
+All DSCR, debt service, valuation and multiple figures come from the scripts in `scripts/` (see CLAUDE.md), not hand calculation. Also cover trends (multi-year data) and working capital (balance sheet data); say what is skipped for lack of data.
+
 ## Output Format
 Write the full sde_reconstructed object to the deal state, plus update the Deal Economics dimension with valuation views and SBA feasibility.
 

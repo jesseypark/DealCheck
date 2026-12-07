@@ -44,38 +44,63 @@ For each red flag, include:
 
 ## Step 3: Valuation Summary
 
-If enough financial data exists, present:
-
+**PREREQUISITE:** The Financial Model workbook MUST exist before generating the scorecard. If it doesn't exist, run the two-step pipeline first:
 ```
-ASKING PRICE:                    $XXX,XXX
-Seller's Stated SDE:             $XXX,XXX  (Multiple: X.Xx)
-
-YOUR RECONSTRUCTION:
-  Conservative SDE (tax basis):  $XXX,XXX  (Multiple: X.Xx)
-  Moderate SDE (CPA-validatable):$XXX,XXX  (Multiple: X.Xx)
-  Seller's claimed SDE:          $XXX,XXX  (Multiple: X.Xx)
-
-VALUATION RANGES:
-  Lender's View:    $XXX,XXX - $XXX,XXX
-  CPA-Validated:    $XXX,XXX - $XXX,XXX
-  Buyer's Realistic:$XXX,XXX - $XXX,XXX
-
-SBA FEASIBILITY (deal costs rolled into SBA loan per standard structure):
-  Total Project Cost:            $XXX,XXX   (PP + deal costs)
-  Deal Costs:                    $XXX,XXX   (attorney $15K + QofE $15K + WC $100K + guarantee fee)
-  SBA Loan Amount:               $XXX,XXX
-  Buyer Equity (out of pocket):  $XXX,XXX
-  Seller Note:                   $XXX,XXX   (6%, 10yr amort, 5yr balloon)
-  Annual Total Debt Service:     $XXX,XXX   (SBA + seller note)
-  Effective SDE (after $100K repl.): $XXX,XXX
-  DSCR (normal years):           X.Xx
-  DSCR (balloon year):           X.Xx
-  Verdict:                       [Feasible / Marginal / Does not pencil]
+python3 scripts/generate_pnl_workbook.py --deal deals/<deal-folder>
+python3 scripts/generate_financial_model.py --deal deals/<deal-folder>
 ```
 
-The SBA feasibility section must use the standard deal structure from METHODOLOGY.md: deal costs rolled into SBA, $100K owner replacement, $20K attorney, $17K QofE, $100K working capital, 0yr standby, 5yr maturity (balloon), 10yr seller note amortization. Show both normal-year and balloon-year DSCR.
+**Read all financial figures from the workbook** — never calculate SDE, DSCR, debt service, or multiples independently. Use openpyxl to read the computed values:
 
-If financial data is insufficient, state what's missing and what's needed to produce valuations.
+```python
+from openpyxl import load_workbook
+wb = load_workbook(workbook_path, data_only=True)
+ws = wb["Financial Model"]
+# Key cells (row numbers may shift — find by scanning column A labels):
+# - "Weighted SDE" rows → conservative and moderate weighted SDE
+# - "Purchase Price" → asking price
+# - "Total Annual Debt Service" → combined SBA + seller note
+# - "DSCR" → computed ratio
+# - "Verdict" → PASS/FAIL text
+```
+
+Present the values from the workbook in this format:
+
+```
+ASKING PRICE:                    $XXX,XXX (from deal_state.json)
+
+SELLER'S VALUATION (if available):
+  Weighted SDE:                  $XXX,XXX  (Multiple: X.Xx)
+  Enterprise (Asset Sale) FMV:   $XXX,XXX
+  Equity (Stock Sale) FMV:       $XXX,XXX
+
+OUR RECONSTRUCTION (from Financial Model workbook):
+  Weighted Conservative SDE:     $XXX,XXX  (Multiple: X.Xx)
+  Weighted Moderate SDE:         $XXX,XXX  (Multiple: X.Xx)
+
+VALUATION RANGES (from comparable transactions if available):
+  DealStats median SDE multiple: X.Xx → $XXX,XXX - $XXX,XXX
+  DealStats median EBITDA mult:  X.Xx → $XXX,XXX - $XXX,XXX
+
+SBA FEASIBILITY (from Financial Model workbook):
+  Purchase Price:                $XXX,XXX
+  Deal Costs (base):            $XXX,XXX
+  SBA Guarantee Fee:            $XXX,XXX
+  Total Project Cost:           $XXX,XXX
+  SBA Loan Amount:              $XXX,XXX
+  Buyer Equity:                 $XXX,XXX
+  Seller Note:                  $XXX,XXX
+  Annual SBA Debt Service:      $XXX,XXX
+  Annual Seller Note Service:   $XXX,XXX
+  Seller Note Balloon:          $XXX,XXX
+  Total Annual Debt Service:    $XXX,XXX
+  Effective SDE:                $XXX,XXX
+  DSCR (moderate):              X.Xx    [PASS/FAIL]
+  DSCR (conservative):         X.Xx    [PASS/FAIL]
+  Verdict:                      [from workbook]
+```
+
+If the workbook doesn't exist and cannot be generated (insufficient data), state what's missing.
 
 ## Step 4: Unresolved Conflicts
 
@@ -108,6 +133,14 @@ Include up to 10 critical questions in the scorecard, drawn from the question-ge
 - Why it matters (what risk or unknown it addresses)
 
 These questions are a core part of the scorecard — they tell the user what to do next with the analysis. Always include them.
+
+## Research Sections (always include)
+
+Summarize the `market-research` findings in the scorecard itself, with source links. If research hasn't run for this deal, run it first. Where nothing was found, say what was searched.
+
+- **Industry Trends:** outlook, growth rate, key trends and risks, margin benchmarks, typical multiples, regulation, local economy
+- **Competitors:** a table of named direct competitors with location, positioning and reviews, then where this business stands
+- **Company Research:** entity records, reviews and BBB, legal and licensing, web presence, hiring signals, claims contradicted by public records
 
 ## Step 7: Overall Assessment
 
@@ -159,6 +192,15 @@ TOP 10 QUESTIONS TO ASK:
   Important (Score 10-14):
     6. "[Question]" → Why it matters
     ...
+
+INDUSTRY TRENDS:
+  [From Research Sections]
+
+COMPETITORS:
+  [From Research Sections]
+
+COMPANY RESEARCH:
+  [From Research Sections]
 
 ASSESSMENT:
   [From Step 7]

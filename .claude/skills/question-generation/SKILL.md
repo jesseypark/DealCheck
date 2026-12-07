@@ -36,7 +36,7 @@ Questions designed to verify information already provided by getting the seller 
 - These get a +3 priority bonus per METHODOLOGY.md
 
 ### D. Red Flag Investigation Questions
-For each red flag detected by the financial analyst or other agents:
+For each red flag detected during analysis or research:
 - Frame a question that probes the issue without being accusatory
 - Customer concentration: "Tell me about your relationship with [top customer]. How long have they been a client? Do you have a contract?"
 - Revenue decline: "Walk me through what happened between [peak year] and [current year]. What changed in the market or the business?"

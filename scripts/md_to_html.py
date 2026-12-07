@@ -285,6 +285,7 @@ def convert(md_path, out_path=None):
     current_severity = None
     in_section = False
     in_flag_group = False
+    in_flag_card = False
     pending_flag_paragraphs = []
 
     def flush_table():
@@ -323,12 +324,13 @@ def convert(md_path, out_path=None):
         bq_lines = []
 
     def close_flag_card():
-        nonlocal pending_flag_paragraphs
-        if pending_flag_paragraphs:
+        nonlocal pending_flag_paragraphs, in_flag_card
+        if in_flag_card:
             for pf in pending_flag_paragraphs:
                 html_parts.append(pf)
             html_parts.append('</div>')
             pending_flag_paragraphs = []
+            in_flag_card = False
 
     def close_flag_group():
         nonlocal in_flag_group
@@ -417,6 +419,7 @@ def convert(md_path, out_path=None):
                 title_text = line.strip().replace('**', '')
             html_parts.append(f'<div class="flag-card flag-card-{current_severity}">')
             html_parts.append(f'<div class="flag-title">{title_text}</div>')
+            in_flag_card = True
             pending_flag_paragraphs = []
             i += 1
             continue
@@ -538,6 +541,7 @@ def convert(md_path, out_path=None):
                 title_text = raw.replace('**', '')
             html_parts.append(f'<div class="flag-card flag-card-{current_severity}">')
             html_parts.append(f'<div class="flag-title">{_color_keywords(title_text)}</div>')
+            in_flag_card = True
             pending_flag_paragraphs = []
 
         # Arrow detail lines

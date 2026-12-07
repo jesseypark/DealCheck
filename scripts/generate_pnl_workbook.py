@@ -112,9 +112,32 @@ def load_deal_data(deal_dir):
     with open(ds_path) as f:
         ds = json.load(f)
 
-    meta = ds.get("metadata", {})
+    # Pre-flight validation
+    errors = []
     dim2 = ds.get("dimensions", {}).get("2_financial_performance", {})
+    revenue_entries = dim2.get("revenue_by_year", [])
+    if not revenue_entries:
+        errors.append("Missing: dimensions.2_financial_performance.revenue_by_year")
+    else:
+        for i, entry in enumerate(revenue_entries):
+            val = entry.get("value", {})
+            if not isinstance(val, dict) or "year" not in val:
+                errors.append(
+                    f"revenue_by_year[{i}]: expected value.year (int), got {type(val).__name__} keys={list(val.keys()) if isinstance(val, dict) else 'N/A'}"
+                )
+                break
     sde_recon = ds.get("analysis", {}).get("sde_reconstruction", {})
+    if not sde_recon:
+        errors.append("Missing: analysis.sde_reconstruction (needed for SDE tab)")
+    if errors:
+        print("ERROR: deal_state.json failed pre-flight validation:")
+        for e in errors:
+            print(f"  - {e}")
+        print("\nExpected format for revenue_by_year entries:")
+        print('  {"value": {"year": 2024, "amount": 4687904, "breakdown": {...}}, "source": "...", "confidence": 0.7}')
+        sys.exit(1)
+
+    meta = ds.get("metadata", {})
 
     deal_name = meta.get("deal_name", Path(deal_dir).name.replace("-", " ").title())
 
@@ -126,6 +149,13 @@ def load_deal_data(deal_dir):
         if isinstance(entry.get("value", {}), dict)
         and isinstance(entry["value"].get("year"), int)
     ))
+
+    # Detect partial years (entries with a "period" field)
+    partial_years = set()
+    for entry in revenue_entries:
+        val = entry.get("value", {})
+        if isinstance(val, dict) and val.get("period") and isinstance(val.get("year"), int):
+            partial_years.add(val["year"])
 
     # Determine confidence basis
     sources = set()
@@ -181,6 +211,22 @@ def load_deal_data(deal_dir):
         if entry:
             ni_data[yr] = entry.get("amount", 0)
 
+    # Other income (Cash Back, ERC, Insurance Refund, etc.)
+    other_income_entries = dim2.get("other_income_by_year", [])
+    other_income_data = {}
+    for yr in years:
+        entry = _find_year_entry(other_income_entries, yr)
+        if entry:
+            other_income_data[yr] = entry.get("categories", {})
+
+    # Other expenses (Amortization, Depreciation)
+    other_expense_entries = dim2.get("other_expenses_by_year", [])
+    other_expense_data = {}
+    for yr in years:
+        entry = _find_year_entry(other_expense_entries, yr)
+        if entry:
+            other_expense_data[yr] = entry.get("categories", {})
+
     # SDE add-backs by year — split into verified / plausible / disputed
     addbacks_by_year = {}
     for yr in years:
@@ -190,9 +236,9 @@ def load_deal_data(deal_dir):
         yr_data = sde_recon[yr_str]
 
         verified = yr_data.get("addbacks_verified", [])
-        # addbacks_disputed contains both yellow (plausible) and red (disputed)
+        # addbacks_disputed may contain yellow (plausible) or red (disputed) items
         mixed = yr_data.get("addbacks_disputed", [])
-        plausible = [a for a in mixed if a.get("rating") == "yellow"]
+        plausible = [a for a in mixed if a.get("rating") in ("yellow", None)]
         disputed = [a for a in mixed if a.get("rating") == "red"]
 
         addbacks_by_year[yr] = {
@@ -209,9 +255,12 @@ def load_deal_data(deal_dir):
         "deal_name": deal_name,
         "confidence_label": confidence_label,
         "years": years,
+        "partial_years": partial_years,
         "revenue": revenue_data,
         "cogs": cogs_data,
         "opex": opex_data,
+        "other_income": other_income_data,
+        "other_expenses": other_expense_data,
         "net_income": ni_data,
         "addbacks": addbacks_by_year,
     }
@@ -225,6 +274,7 @@ def build_pnl_sheet(wb, data):
     ws.sheet_properties.tabColor = "2F5233"
 
     years = data["years"]
+    partial_years = data.get("partial_years", set())
     num_years = len(years)
     # Columns: A=label, B..=years, spacer, YoY%, Rating, Notes
     year_cols = list(range(2, 2 + num_years))  # B, C, ...
@@ -249,7 +299,8 @@ def build_pnl_sheet(wb, data):
     row = 4
     ws.cell(row=row, column=1, value="")
     for i, yr in enumerate(years):
-        ws.cell(row=row, column=year_cols[i], value=str(yr))
+        label = f"{yr} YTD" if yr in partial_years else str(yr)
+        ws.cell(row=row, column=year_cols[i], value=label)
     ws.cell(row=row, column=yoy_col, value="YoY %")
     ws.cell(row=row, column=notes_col, value="Notes")
     style_header_row(ws, row, max_col)
@@ -286,7 +337,10 @@ def build_pnl_sheet(wb, data):
     for i, yr in enumerate(years):
         c = year_cols[i]
         cl = get_column_letter(c)
-        ws.cell(row=row, column=c).value = f"=SUM({cl}{rev_start_row}:{cl}{rev_end_row})"
+        if rev_keys:
+            ws.cell(row=row, column=c).value = f"=SUM({cl}{rev_start_row}:{cl}{rev_end_row})"
+        else:
+            ws.cell(row=row, column=c).value = data["revenue"].get(yr, {}).get("total", 0)
         ws.cell(row=row, column=c).number_format = ACCT_FMT
     if num_years >= 2:
         prev_cl = get_column_letter(year_cols[-2])
@@ -324,10 +378,13 @@ def build_pnl_sheet(wb, data):
         row += 1
         ws.cell(row=row, column=1, value="TOTAL COGS")
         cogs_row = row
-        for i in range(num_years):
+        for i, yr in enumerate(years):
             c = year_cols[i]
             cl = get_column_letter(c)
-            ws.cell(row=row, column=c).value = f"=SUM({cl}{cogs_start_row}:{cl}{cogs_end_row})"
+            if cogs_keys:
+                ws.cell(row=row, column=c).value = f"=SUM({cl}{cogs_start_row}:{cl}{cogs_end_row})"
+            else:
+                ws.cell(row=row, column=c).value = data["cogs"].get(yr, {}).get("total", 0)
             ws.cell(row=row, column=c).number_format = ACCT_FMT
         style_total_row(ws, row, max_col)
 
@@ -415,20 +472,102 @@ def build_pnl_sheet(wb, data):
         ws.cell(row=row, column=yoy_col).number_format = PCT_FMT
     style_total_row(ws, row, max_col)
 
+    # ── OTHER INCOME ──
+    other_income_keys = []
+    seen = set()
+    for yr in years:
+        for key in data["other_income"].get(yr, {}).keys():
+            if key not in seen:
+                other_income_keys.append(key)
+                seen.add(key)
+
+    if other_income_keys:
+        row += 2
+        ws.cell(row=row, column=1, value="OTHER INCOME")
+        style_section_row(ws, row, max_col)
+        other_income_start = row + 1
+        for key in other_income_keys:
+            row += 1
+            ws.cell(row=row, column=1, value=_slug_to_label(key))
+            for i, yr in enumerate(years):
+                val = data["other_income"].get(yr, {}).get(key, 0)
+                cell = ws.cell(row=row, column=year_cols[i], value=val if val else "")
+                if val:
+                    cell.number_format = ACCT_FMT
+            thin_border_row(ws, row, 1, max_col)
+        other_income_end = row
+        row += 1
+        ws.cell(row=row, column=1, value="TOTAL OTHER INCOME")
+        total_other_income_row = row
+        for i in range(num_years):
+            c = year_cols[i]
+            cl = get_column_letter(c)
+            ws.cell(row=row, column=c).value = f"=SUM({cl}{other_income_start}:{cl}{other_income_end})"
+            ws.cell(row=row, column=c).number_format = ACCT_FMT
+        style_total_row(ws, row, max_col)
+    else:
+        total_other_income_row = None
+
+    # ── OTHER EXPENSES ──
+    other_expense_keys = []
+    seen = set()
+    for yr in years:
+        for key in data["other_expenses"].get(yr, {}).keys():
+            if key not in seen:
+                other_expense_keys.append(key)
+                seen.add(key)
+
+    if other_expense_keys:
+        row += 2
+        ws.cell(row=row, column=1, value="OTHER EXPENSES")
+        style_section_row(ws, row, max_col)
+        other_expense_start = row + 1
+        for key in other_expense_keys:
+            row += 1
+            ws.cell(row=row, column=1, value=_slug_to_label(key))
+            for i, yr in enumerate(years):
+                val = data["other_expenses"].get(yr, {}).get(key, 0)
+                cell = ws.cell(row=row, column=year_cols[i], value=val if val else "")
+                if val:
+                    cell.number_format = ACCT_FMT
+            thin_border_row(ws, row, 1, max_col)
+        other_expense_end = row
+        row += 1
+        ws.cell(row=row, column=1, value="TOTAL OTHER EXPENSES")
+        total_other_expense_row = row
+        for i in range(num_years):
+            c = year_cols[i]
+            cl = get_column_letter(c)
+            ws.cell(row=row, column=c).value = f"=SUM({cl}{other_expense_start}:{cl}{other_expense_end})"
+            ws.cell(row=row, column=c).number_format = ACCT_FMT
+        style_total_row(ws, row, max_col)
+    else:
+        total_other_expense_row = None
+
     # ── NET INCOME ──
+    # Formula: Total Revenue − Total OpEx + Total Other Income − Total Other Expenses
+    # Matches the 4-part structure of the user's consolidated spreadsheet exactly.
     row += 2
     ws.cell(row=row, column=1, value="NET INCOME")
     ni_row = row
     for i in range(num_years):
         c = year_cols[i]
         cl = get_column_letter(c)
-        ws.cell(row=row, column=c).value = f"={cl}{gp_row}-{cl}{total_exp_row}"
+        rev_cl = get_column_letter(year_cols[i])
+        formula = f"={cl}{gp_row}-{cl}{total_exp_row}"
+        if total_other_income_row:
+            formula += f"+{cl}{total_other_income_row}"
+        if total_other_expense_row:
+            formula += f"-{cl}{total_other_expense_row}"
+        ws.cell(row=row, column=c).value = formula
         ws.cell(row=row, column=c).number_format = ACCT_FMT_NEG
     if num_years >= 2:
         prev_cl = get_column_letter(year_cols[-2])
         last_cl = get_column_letter(year_cols[-1])
         ws.cell(row=row, column=yoy_col).value = f"=({last_cl}{row}-{prev_cl}{row})/{prev_cl}{row}"
         ws.cell(row=row, column=yoy_col).number_format = PCT_FMT
+    ws.cell(row=row, column=notes_col).value = "Gross Profit − OpEx + Other Income − Other Expenses"
+    ws.cell(row=row, column=notes_col).font = NOTE_FONT
     style_total_row(ws, row, max_col)
 
     # ── SDE ADD-BACKS ──
@@ -439,7 +578,8 @@ def build_pnl_sheet(wb, data):
     row += 1
     ws.cell(row=row, column=1, value="")
     for i, yr in enumerate(years):
-        ws.cell(row=row, column=year_cols[i], value=str(yr))
+        label = f"{yr} YTD" if yr in partial_years else str(yr)
+        ws.cell(row=row, column=year_cols[i], value=label)
     ws.cell(row=row, column=rating_col, value="Rating")
     ws.cell(row=row, column=notes_col, value="Notes")
     style_header_row(ws, row, max_col)

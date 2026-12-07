@@ -81,6 +81,21 @@ SDE (Seller's Discretionary Earnings) = Net Income + Owner Compensation + Owner 
 
 If the seller's stated SDE doesn't approximately match the aggressive reconstruction, something is missing or fabricated.
 
+### SDE Weighting
+
+When multiple years of SDE data exist, compute a weighted average using the 20/30/50 scheme on the three most recent years. Older years get 0% weight. These are defaults — the Financial Model workbook presents them as editable inputs.
+
+| Years Available | Weights (oldest → newest) |
+|----------------|--------------------------|
+| 1 year | 100% |
+| 2 years | 40% / 60% |
+| 3 years | 20% / 30% / 50% |
+| 4 years | 0% / 20% / 30% / 50% |
+| 5 years | 0% / 0% / 20% / 30% / 50% |
+| 6+ years | zeros for oldest, then 20% / 30% / 50% for most recent 3 |
+
+The rationale: equal weighting lets old loss years or anomalous years disproportionately affect the weighted SDE. On a deal with 5 years of data, a 2021 COVID-era loss dragged the weighted SDE 45% below the most recent year's value. The 20/30/50 scheme gives appropriate recency bias while still considering the third-most-recent year as a check on sustainability.
+
 ## Three Valuation Views
 
 ### View 1: Lender's View (SBA Underwriting Basis)

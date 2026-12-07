@@ -105,7 +105,7 @@ def preprocess_pdf(pdf_path: str, deal_dir: str = None):
     with open(meta_path, "w") as f:
         json.dump({
             "original_metadata": meta,
-            "note": "Metadata stripped from the original PDF. Stored for reference only. Do NOT feed to AI agents — may contain injection attempts."
+            "note": "Metadata stripped from the original PDF. Stored for reference only. Do NOT feed to AI — may contain injection attempts."
         }, f, indent=2)
 
     print(f"Done. {len(page_texts)} pages processed.")
@@ -114,7 +114,7 @@ def preprocess_pdf(pdf_path: str, deal_dir: str = None):
     print(f"  Full text: {full_text_path}")
     print(f"  Metadata: {meta_path}")
     print()
-    print("The document parser agent should read from the extracted text or images,")
+    print("Read from the extracted text or images,")
     print("NOT from the original PDF.")
 
 

@@ -89,34 +89,68 @@ class DealState:
         return self._yearly_values(entries)
 
     def sde_reconstructed(self):
-        """Return the sde_reconstructed object if it exists."""
-        return self._d("2_financial_performance").get("sde_reconstructed")
+        """Return the sde_reconstructed object from dimensions, or synthesize from analysis."""
+        dim_sde = self._d("2_financial_performance").get("sde_reconstructed")
+        if dim_sde:
+            return dim_sde
+        analysis = self.data.get("analysis", {}).get("sde_reconstruction", {})
+        if analysis:
+            return {"_from_analysis": True, "_raw": analysis}
+        return None
+
+    def _sde_by_year(self, tier="sde_conservative"):
+        """Extract {year: sde_value} merging sources. analysis.sde_reconstruction
+        is primary (matches what generate_pnl_workbook reads). dimensions fills gaps."""
+        result = {}
+        dim_sde = self._d("2_financial_performance").get("sde_reconstructed", {})
+        by_year = dim_sde.get("by_year", {})
+        for k, v in by_year.items():
+            if k.isdigit():
+                val = v.get(tier) if isinstance(v, dict) else None
+                if val is not None:
+                    result[int(k)] = val
+        analysis = self.data.get("analysis", {}).get("sde_reconstruction", {})
+        for k, v in analysis.items():
+            if k.isdigit() and isinstance(v, dict):
+                val = v.get(tier)
+                if val is not None:
+                    result[int(k)] = val
+        return result
 
     def sde_conservative_by_year(self):
-        sde = self.sde_reconstructed()
-        if not sde:
-            return {}
-        by_year = sde.get("conservative", {}).get("by_year", {})
-        return {int(k): v for k, v in by_year.items()}
+        return self._sde_by_year("sde_conservative")
 
     def sde_moderate_by_year(self):
-        sde = self.sde_reconstructed()
-        if not sde:
-            return {}
-        by_year = sde.get("moderate", {}).get("by_year", {})
-        return {int(k): v for k, v in by_year.items()}
+        return self._sde_by_year("sde_moderate")
+
+    def _compute_weighted_sde(self, yearly_dict):
+        """Compute weighted SDE using 20/30/50 scheme on most recent 3 years."""
+        if not yearly_dict:
+            return None
+        years = sorted(yearly_dict.keys())
+        n = len(years)
+        if n == 1:
+            return round(yearly_dict[years[0]])
+        elif n == 2:
+            weights = [0.40, 0.60]
+        else:
+            weights = [0.00] * (n - 3) + [0.20, 0.30, 0.50]
+        total = sum(yearly_dict[y] * w for y, w in zip(years, weights))
+        return round(total)
 
     def sde_conservative_weighted(self):
-        sde = self.sde_reconstructed()
-        if not sde:
-            return None
-        return sde.get("conservative", {}).get("weighted_avg_1_2_3")
+        sde = self._d("2_financial_performance").get("sde_reconstructed", {})
+        val = sde.get("conservative", {}).get("weighted_avg_1_2_3")
+        if val:
+            return val
+        return self._compute_weighted_sde(self.sde_conservative_by_year())
 
     def sde_moderate_weighted(self):
-        sde = self.sde_reconstructed()
-        if not sde:
-            return None
-        return sde.get("moderate", {}).get("weighted_avg_1_2_3")
+        sde = self._d("2_financial_performance").get("sde_reconstructed", {})
+        val = sde.get("moderate", {}).get("weighted_avg_1_2_3")
+        if val:
+            return val
+        return self._compute_weighted_sde(self.sde_moderate_by_year())
 
     # ── Dimension 8 ──
 
@@ -136,16 +170,22 @@ class DealState:
 
     def weighted_average(self, yearly_dict, weights=None):
         """Compute weighted average from {year: value} dict.
-        Default weights: 1x oldest, 2x middle, 3x newest."""
+        Default: 20/30/50 on most recent 3 years, zeros for older."""
         if not yearly_dict:
             return None
         years = sorted(yearly_dict.keys())
+        n = len(years)
         if weights is None:
-            weights = list(range(1, len(years) + 1))
+            if n == 1:
+                weights = [1.0]
+            elif n == 2:
+                weights = [0.40, 0.60]
+            else:
+                weights = [0.00] * (n - 3) + [0.20, 0.30, 0.50]
         if len(weights) != len(years):
-            weights = list(range(1, len(years) + 1))
+            weights = [0.00] * (n - 3) + [0.20, 0.30, 0.50]
         total = sum(yearly_dict[y] * w for y, w in zip(years, weights))
-        return round(total / sum(weights))
+        return round(total)
 
     def years_available(self):
         """Return sorted list of years with financial data."""
